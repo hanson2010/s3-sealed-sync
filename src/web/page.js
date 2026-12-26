@@ -231,7 +231,10 @@ function select(tab) {
     $(`${name}-tab`).setAttribute("aria-selected", String(name === tab));
   }
   if (tab === "trash") act(loadTrash);
-  if (tab === "settings") act(loadSettings);
+  if (tab === "settings") {
+    act(loadSettings);
+    act(loadExclusions);
+  }
 }
 
 async function loadSettings() {
@@ -265,6 +268,7 @@ function showStep(state) {
   $("details").hidden = Boolean(state);
   $("second").hidden = !state;
   $("login").hidden = Boolean(state);
+  $("exclusions").hidden = Boolean(state) || needsSetup;
   $("setup-back").hidden = !state;
   $("setup-next").textContent = state ? "Start syncing" : needsSetup ? "Continue" : "Save";
   $("setup-text").textContent = "";
@@ -345,6 +349,138 @@ async function setLogin() {
   }
 }
 
+const UNITS = { B: 1, KB: 2 ** 10, MB: 2 ** 20, GB: 2 ** 30 };
+const APPLIES_TO = {
+  FilesAndFolders: "Files and folders",
+  Files: "Files",
+  Folders: "Folders",
+  Extension: "File extension",
+};
+const CRITERIA = {
+  Equals: "is equal to",
+  BeginsWith: "begins with",
+  EndsWith: "ends with",
+  Contains: "contains",
+};
+let defaultExclusions = null;
+
+function choice(options, value, label) {
+  const made = element("select");
+  for (const [name, text] of Object.entries(options)) {
+    made.append(new Option(text, name, false, name === value));
+  }
+  made.setAttribute("aria-label", label);
+  return made;
+}
+
+function addRule(rule) {
+  const row = element("tr");
+  const enabled = element("input");
+  enabled.type = "checkbox";
+  enabled.checked = rule.enabled;
+  enabled.setAttribute("aria-label", "Use this rule");
+  const appliesTo = choice(APPLIES_TO, rule.applies_to, "Applies to");
+  const criteria = choice(CRITERIA, rule.criteria, "Criteria");
+  const target = element("input");
+  target.type = "text";
+  target.value = rule.target;
+  target.required = true;
+  target.spellcheck = false;
+  target.setAttribute("aria-label", "Text");
+  const remove = element("button", "Remove");
+  remove.type = "button";
+  remove.addEventListener("click", () => {
+    row.remove();
+    showRules();
+  });
+  const adapt = () => { criteria.hidden = appliesTo.value === "Extension"; };
+  appliesTo.addEventListener("change", adapt);
+  enabled.addEventListener("change", showRules);
+  adapt();
+  for (const part of [enabled, appliesTo, criteria, target, remove]) {
+    const cell = element("td");
+    cell.append(part);
+    row.append(cell);
+  }
+  row.read = () => ({
+    enabled: enabled.checked,
+    applies_to: appliesTo.value,
+    criteria: criteria.value,
+    target: target.value,
+  });
+  $("rule-list").append(row);
+  return target;
+}
+
+function showRules() {
+  const rules = [...$("rule-list").rows].map((row) => row.read());
+  $("rules").hidden = !rules.length;
+  $("no-rules").hidden = Boolean(rules.length);
+  $("rules-all").checked = rules.every((rule) => rule.enabled);
+  $("rules-all").indeterminate = !$("rules-all").checked && rules.some((rule) => rule.enabled);
+}
+
+function showSizes() {
+  const isOn = $("size-on").checked;
+  $("size-range").hidden = !["Between", "Outside"].includes($("size-kind").value);
+  for (const id of ["size-kind", "size-first", "size-first-unit", "size-second",
+    "size-second-unit"]) {
+    $(id).disabled = !isOn;
+  }
+}
+
+function showSize(id, bytes) {
+  const [unit] = Object.entries(UNITS).findLast(([, size]) => bytes >= size && bytes % size === 0)
+    ?? ["B"];
+  $(id).value = bytes / UNITS[unit];
+  $(`${id}-unit`).value = unit;
+}
+
+const readSize = (id) => Math.round(Number($(id).value) * UNITS[$(`${id}-unit`).value]);
+
+function showExclusions({ size, names }) {
+  $("size-on").checked = size.enabled;
+  $("size-kind").value = size.kind;
+  showSize("size-first", size.first);
+  showSize("size-second", size.second);
+  showSizes();
+  $("rule-list").replaceChildren();
+  names.forEach(addRule);
+  showRules();
+  $("exclusions-text").textContent = "";
+}
+
+async function loadExclusions() {
+  const { Exclusions } = await ask("Exclusions");
+  defaultExclusions = Exclusions.defaults;
+  showExclusions(Exclusions.current);
+}
+
+async function saveExclusions(event) {
+  event.preventDefault();
+  const button = $("exclusions-save");
+  $("exclusions-text").textContent = "";
+  button.disabled = true;
+  try {
+    await ask({ SetExclusions: {
+      size: {
+        enabled: $("size-on").checked,
+        kind: $("size-kind").value,
+        first: readSize("size-first"),
+        second: readSize("size-second"),
+      },
+      names: [...$("rule-list").rows].map((row) => row.read()),
+    } });
+    await loadExclusions();
+    button.textContent = "Saved";
+    setTimeout(() => { button.textContent = "Save exclusions"; }, 2000);
+  } catch (error) {
+    if (error instanceof Closed) close(error);
+    else $("exclusions-text").textContent = `Failed: ${error.message}`;
+  }
+  button.disabled = false;
+}
+
 async function refresh() {
   if (hasMoved) return;
   try {
@@ -387,6 +523,25 @@ async function start() {
   $("setup").addEventListener("submit", sendSetup);
   $("setup-back").addEventListener("click", () => showStep(null));
   $("at-login").addEventListener("change", setLogin);
+  for (const id of ["size-first-unit", "size-second-unit"]) {
+    $(id).append(...Object.keys(UNITS).map((unit) => new Option(unit)));
+  }
+  $("size-on").addEventListener("change", showSizes);
+  $("size-kind").addEventListener("change", showSizes);
+  $("rules-all").addEventListener("change", () => {
+    for (const row of $("rule-list").rows) row.cells[0].firstChild.checked = $("rules-all").checked;
+    showRules();
+  });
+  $("rule-add").addEventListener("click", () => {
+    const target = addRule(
+      { enabled: true, applies_to: "FilesAndFolders", criteria: "Equals", target: "" });
+    showRules();
+    target.focus();
+  });
+  $("rules-default").addEventListener("click", () => {
+    if (defaultExclusions) showExclusions(defaultExclusions);
+  });
+  $("exclusions").addEventListener("submit", saveExclusions);
   refresh();
 }
 

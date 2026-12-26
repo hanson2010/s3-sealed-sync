@@ -121,6 +121,48 @@
       <p class="help">Switch this off and on again after moving the program.</p>
       <p id="login-text" role="alert"></p>
     </div>
+    <form id="exclusions" autocomplete="off">
+      <h2>Exclusions</h2>
+      <p class="help">Excluded files and folders are not uploaded, downloaded or deleted by this
+        device. Copies that already exist stay where they are, here and in the bucket. Your other
+        devices have their own exclusions.</p>
+
+      <h3>By size</h3>
+      <div class="rule">
+        <label class="choice"><input id="size-on" type="checkbox"> Exclude files</label>
+        <select id="size-kind" aria-label="Which sizes">
+          <option value="Bigger">bigger than</option>
+          <option value="Smaller">smaller than</option>
+          <option value="Between">between</option>
+          <option value="Outside">not between</option>
+        </select>
+        <span class="size"><input id="size-first" type="number" min="0" step="any" aria-label="Size">
+          <select id="size-first-unit" aria-label="Unit"></select></span>
+        <span class="size" id="size-range">and
+          <input id="size-second" type="number" min="0" step="any" aria-label="Second size">
+          <select id="size-second-unit" aria-label="Unit of the second size"></select></span>
+      </div>
+
+      <h3>By name</h3>
+      <p class="help">Upper and lower case do not matter. Excluding a folder also excludes
+        everything in it.</p>
+      <table id="rules">
+        <thead>
+          <tr>
+            <th><input id="rules-all" type="checkbox" aria-label="Switch all rules on or off"></th>
+            <th>Applies to</th><th>Criteria</th><th>Text</th><th></th>
+          </tr>
+        </thead>
+        <tbody id="rule-list"></tbody>
+      </table>
+      <p id="no-rules" class="help">There are no rules.</p>
+      <p id="exclusions-text" role="alert"></p>
+      <div class="buttons">
+        <button id="rule-add" type="button">Add exclusion</button>
+        <button id="rules-default" type="button">Restore defaults</button>
+        <button id="exclusions-save" class="main">Save exclusions</button>
+      </div>
+    </form>
   </section>
 
   <section id="activity" role="tabpanel" aria-labelledby="activity-tab">

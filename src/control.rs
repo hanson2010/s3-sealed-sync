@@ -15,6 +15,7 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::time::timeout;
 
 use crate::config::write_private;
+use crate::engine::exclusions::Exclusions;
 use crate::setup::{BucketState, Setup};
 use crate::sync::{Change, Item, Report};
 
@@ -39,6 +40,9 @@ pub enum Request {
     Inspect(Setup),
     SetUp(Setup),
     StartAtLogin(bool),
+    /// Asks what is not synced on this device.
+    Exclusions,
+    SetExclusions(Exclusions),
     /// Has a `run` that would end with its terminal go on in the background.
     ToBackground,
 }
@@ -54,6 +58,10 @@ pub enum Answer {
     Page(String),
     Settings(Settings),
     Bucket(BucketState),
+    Exclusions {
+        current: Exclusions,
+        defaults: Exclusions,
+    },
     Restored {
         paths: Vec<String>,
         report: Report,

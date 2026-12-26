@@ -8,6 +8,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
 
 use crate::crypto::Keys;
+use crate::engine::exclusions::Exclusions;
 use crate::entry::hex_bytes;
 use crate::remote::{Access, cause};
 
@@ -68,6 +69,37 @@ pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
     file.sync_all()?;
     drop(file);
     fs::rename(new, path)
+}
+
+/// What is not synced on this device. In a file of its own, so that it stays the same when
+/// other settings are changed.
+fn exclusions_file(home: &Path) -> PathBuf {
+    home.join("exclusions.json")
+}
+
+/// Nothing is excluded if the file does not exist.
+pub fn load_exclusions(home: &Path) -> Result<Exclusions> {
+    match fs::read(exclusions_file(home)) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Exclusions::default()),
+        text => {
+            let text = text.context("could not read the exclusions")?;
+            serde_json::from_slice(&text)
+                .context("exclusions.json in the folder for settings is damaged")
+        }
+    }
+}
+
+pub fn save_exclusions(home: &Path, exclusions: &Exclusions) -> Result<()> {
+    let text = serde_json::to_vec_pretty(exclusions)?;
+    write_private(&exclusions_file(home), &text).context("could not store the exclusions")
+}
+
+/// Stores the usual exclusions for a new setup, unless there are some already.
+pub fn add_exclusions(home: &Path) -> Result<()> {
+    if exclusions_file(home).exists() {
+        return Ok(());
+    }
+    save_exclusions(home, &Exclusions::defaults())
 }
 
 impl Config {

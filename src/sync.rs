@@ -18,8 +18,10 @@ use tokio::sync::{Semaphore, SemaphorePermit};
 use tokio::task::spawn_blocking;
 use tokio_util::io::SyncIoBridge;
 
+use crate::config::load_exclusions;
 use crate::crypto::{ContentsId, Keys};
 use crate::engine::cleanup::{PERIODS, Periods, Time, is_usable};
+use crate::engine::exclusions::Exclusions;
 use crate::engine::names;
 use crate::engine::rules::{
     self, Action, ETag, FOLDER, Hash, Local, Pause, Skipped, State, Synced,
@@ -268,6 +270,8 @@ pub struct Syncer {
     last_marker: Mutex<Instant>,
     /// Set by others to end a sync early.
     stop: Arc<AtomicBool>,
+    /// The folder for settings, which has the exclusions. Without it nothing is excluded.
+    home: Option<PathBuf>,
     /// Held while this exists, so that only one sync runs per folder.
     _lock: File,
 }
@@ -292,6 +296,7 @@ impl Syncer {
             seen: Mutex::new(None),
             last_marker: Mutex::new(Instant::now()),
             stop: Arc::default(),
+            home: None,
             _lock: lock,
         })
     }
@@ -304,6 +309,11 @@ impl Syncer {
     /// Uses this flag to end a sync early. Files being moved are finished.
     pub fn set_stop(&mut self, stop: Arc<AtomicBool>) {
         self.stop = stop;
+    }
+
+    /// Uses the exclusions in this folder for settings. Every pass reads them again.
+    pub fn set_home(&mut self, home: PathBuf) {
+        self.home = Some(home);
     }
 
     /// Conflict copies that nobody has renamed or deleted yet.
@@ -440,13 +450,18 @@ impl Syncer {
     async fn pass(&self, report: &mut Report, mode: Mode<'_>) -> Result<bool> {
         let mut remote = self.remote_state(mode.quick).await?;
         self.check_unchecked(&mut remote, report).await?;
-        let mut scan = tokio::task::block_in_place(|| self.folder.scan(&self.database))?;
+        let exclusions = match &self.home {
+            Some(home) => load_exclusions(home)?,
+            None => Exclusions::default(),
+        };
+        let scan = || self.folder.scan(&self.database, &exclusions);
+        let mut scan = tokio::task::block_in_place(scan)?;
         for path in mode.busy.map(|busy| busy()).unwrap_or_default() {
             if !self.folder.full(&path).is_dir() {
                 scan.leave_out(path);
             }
         }
-        let states = self.states(&scan, &remote)?;
+        let states = self.states(&scan, &remote, &exclusions)?;
         let marked = remote.marked.keys().copied().collect();
         let plan = rules::plan(&states, &marked);
 
@@ -568,15 +583,47 @@ impl Syncer {
         Ok(state)
     }
 
-    fn states(&self, scan: &Scan, remote: &RemoteState) -> Result<BTreeMap<String, State>> {
+    /// What is known about every file that is not excluded.
+    fn states(
+        &self,
+        scan: &Scan,
+        remote: &RemoteState,
+        exclusions: &Exclusions,
+    ) -> Result<BTreeMap<String, State>> {
         let mut synced = self.database.synced()?;
+        let has_size = |path: &str| {
+            let entry = remote.entries.get(path).map(|(_, entry)| entry);
+            scan.excluded.contains(path)
+                || entry.is_some_and(|e| {
+                    e.deleted.is_none() && !names::is_folder(path) && exclusions.has_size(e.size)
+                })
+        };
         let paths: HashSet<&String> = scan
             .files
             .keys()
             .chain(remote.entries.keys())
             .chain(synced.keys())
             .collect();
-        let paths: Vec<String> = paths.into_iter().cloned().collect();
+        let (excluded, paths): (Vec<String>, Vec<String>) = paths
+            .into_iter()
+            .cloned()
+            .partition(|path| exclusions.has_path(path) || has_size(path));
+        for path in excluded {
+            // What happens to an excluded file must not count as a delete once it is synced
+            // again. Files at the limit of a size rule can go back and forth, so they are
+            // only forgotten when they are gone on one side.
+            let is_here = scan.excluded.contains(&path) || scan.files.contains_key(&path);
+            let is_there = || {
+                remote
+                    .entries
+                    .get(&path)
+                    .is_some_and(|e| e.1.deleted.is_none())
+            };
+            let is_kept = !exclusions.has_path(&path) && is_here && is_there();
+            if !is_kept && synced.contains_key(&path) {
+                self.database.set_synced(&path, &Synced::Never)?;
+            }
+        }
         let state = |path: String| {
             let local = match scan.files.get(&path) {
                 Some(file) => Local::File(file.hash),

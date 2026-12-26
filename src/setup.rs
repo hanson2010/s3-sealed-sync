@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
 
-use crate::config::{Config, Secrets};
+use crate::config::{self, Config, Secrets};
 use crate::crypto::{Keys, hex};
 use crate::files::Folder;
 use crate::remote::{Access, Expect, Remote};
@@ -236,12 +236,14 @@ pub fn open(home: &Path) -> Result<Syncer> {
     let config = Config::load(home)?;
     let secrets = config.secrets(home)?;
     let remote = Remote::new(&config.access(&secrets));
-    Syncer::open(
+    let mut syncer = Syncer::open(
         Folder::new(config.folder),
         remote,
         secrets.keys(),
         config.device,
-    )
+    )?;
+    syncer.set_home(home.to_owned());
+    Ok(syncer)
 }
 
 pub async fn inspect(remote: &Remote) -> Result<Bucket> {
@@ -324,6 +326,9 @@ impl Prepared {
                 .context("could not write to the folder")?;
             let _lock = folder.lock()?;
             Database::create(&folder.database())?;
+        }
+        if !Config::exists(home) {
+            config::add_exclusions(home)?;
         }
         config.save(home, &secrets)?;
         if let Some(earlier) = earlier

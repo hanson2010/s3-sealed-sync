@@ -71,6 +71,17 @@ The service belongs to your user account and needs no administrator rights. It r
 
 `run` also shows a tray icon; `run --no-tray` does not. To open the page, double-click the icon on Windows or click it on Linux. On Linux the desktop must support tray icons: Kylin and KDE do, GNOME needs the AppIndicator extension.
 
+## Exclude files
+
+Under Settings on the page, choose what this device does not sync:
+
+- **By size:** files bigger or smaller than a size, or inside or outside a range.
+- **By name:** files, folders or both whose name is equal to, begins with, ends with or contains a text, or files with an extension. Upper and lower case do not matter. Excluding a folder excludes everything in it.
+
+This device does not upload, download or delete excluded files. Copies that already exist stay where they are, here and in the bucket. If you stop excluding a file, it is synced again: a missing copy is downloaded, and if both sides differ, both versions are kept.
+
+Exclusions apply to one device only. A new setup starts with rules for temporary files, `Thumbs.db` and `desktop.ini`, and with a rule for names that begin with a dot, which is switched off. After an update from 0.1.0 there are no rules; **Restore defaults** adds these.
+
 ## What to expect
 
 - **Speed:** other devices look for changes every minute.

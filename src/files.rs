@@ -15,6 +15,7 @@ use anyhow::{Context, Result, bail, ensure};
 use chrono::NaiveDate;
 use sha2::{Digest, Sha256};
 
+use crate::engine::exclusions::Exclusions;
 use crate::engine::names::{self, OWN_FOLDER};
 use crate::engine::rules::{FOLDER, Hash};
 use crate::state::{Database, Stamp};
@@ -44,6 +45,8 @@ pub struct Scan {
     pub files: BTreeMap<String, LocalFile>,
     /// Files and folders whose state is not known. They must not be taken as deleted.
     unknown: HashSet<String>,
+    /// Files left out because of their size.
+    pub excluded: HashSet<String>,
     /// Things that are not synced, with the reason.
     pub skipped: Vec<(String, String)>,
 }
@@ -228,8 +231,9 @@ impl Folder {
         }
     }
 
-    /// Finds and hashes all files. Fails if the folder itself cannot be read.
-    pub fn scan(&self, database: &Database) -> Result<Scan> {
+    /// Finds and hashes all files that are not excluded. Fails if the folder itself cannot be
+    /// read.
+    pub fn scan(&self, database: &Database, exclusions: &Exclusions) -> Result<Scan> {
         let mut scan = Scan::default();
         let mut found: Vec<(String, Stamp)> = Vec::new();
         let mut folders = vec![String::new()];
@@ -281,6 +285,13 @@ impl Folder {
                         continue;
                     }
                 };
+                if exclusions.has_name(name, data.is_dir()) {
+                    continue;
+                }
+                if data.is_file() && exclusions.has_size(data.len()) {
+                    scan.excluded.insert(path);
+                    continue;
+                }
                 has_synced |= data.is_dir() || data.is_file();
                 if data.is_dir() {
                     folders.push(path);
@@ -553,7 +564,7 @@ pub(crate) mod tests {
         write(&folder, "docs/深い/b.txt", "two");
         fs::create_dir(folder.full("empty")).unwrap();
         for _ in 0..2 {
-            let scan = folder.scan(&database).unwrap();
+            let scan = folder.scan(&database, &Exclusions::default()).unwrap();
             let found: Vec<_> = scan
                 .files
                 .iter()
@@ -583,13 +594,17 @@ pub(crate) mod tests {
             .open(folder.full("a.txt"))
             .unwrap();
         file.set_modified(old).unwrap();
-        folder.scan(&database).unwrap();
+        folder.scan(&database, &Exclusions::default()).unwrap();
         assert_eq!(database.hashes().unwrap()["a.txt"].1, sha("one"));
 
         // Same size, new time.
         write(&folder, "a.txt", "two");
         assert_eq!(
-            folder.scan(&database).unwrap().files["a.txt"].hash,
+            folder
+                .scan(&database, &Exclusions::default())
+                .unwrap()
+                .files["a.txt"]
+                .hash,
             sha("two")
         );
     }
@@ -598,7 +613,7 @@ pub(crate) mod tests {
     fn a_missing_folder_is_an_error_not_a_mass_delete() {
         let (test, _, database) = setup();
         let missing = Folder::new(test.0.join("missing"));
-        assert!(missing.scan(&database).is_err());
+        assert!(missing.scan(&database, &Exclusions::default()).is_err());
     }
 
     #[test]
@@ -615,7 +630,7 @@ pub(crate) mod tests {
         let (_test, folder, database) = setup();
         write(&folder, "real/a.txt", "one");
         std::os::unix::fs::symlink(folder.full("real"), folder.full("link")).unwrap();
-        let scan = folder.scan(&database).unwrap();
+        let scan = folder.scan(&database, &Exclusions::default()).unwrap();
         assert_eq!(scan.files.len(), 1);
         assert!(scan.is_unknown("link/a.txt"));
     }

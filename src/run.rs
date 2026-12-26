@@ -12,8 +12,9 @@ use anyhow::{Context, Result, anyhow, bail};
 use tokio::sync::{Notify, mpsc, oneshot};
 use tokio::time::{Instant, sleep, sleep_until};
 
-use crate::config::Config;
+use crate::config::{self, Config};
 use crate::control::{Answer, Caller, Event, Request, Server, Settings, Status, ask};
+use crate::engine::exclusions::Exclusions;
 use crate::service;
 use crate::setup::{self, Prepared, Setup};
 use crate::sync::{Change, Mode, Report, Syncer, Times};
@@ -47,6 +48,8 @@ struct Shared {
     /// Ends the current sync early.
     stop: Arc<AtomicBool>,
     pause_changed: Notify,
+    /// Look at the whole folder next.
+    rescan: AtomicBool,
     quit: Notify,
     /// How to end after `quit`.
     end: Mutex<End>,
@@ -124,6 +127,13 @@ impl Commands {
             }
             Request::StartAtLogin(false) => done(service::uninstall()),
             Request::ToBackground => Ok(self.to_background(End::Moves { with_page: false })),
+            Request::Exclusions => {
+                config::load_exclusions(&self.shared.home).map(|current| Answer::Exclusions {
+                    current,
+                    defaults: Exclusions::defaults(),
+                })
+            }
+            Request::SetExclusions(exclusions) => done(self.shared.exclude(exclusions)),
             Request::Inspect(setup) => {
                 let state = setup.inspect(&self.shared.home).await;
                 state.map(Answer::Bucket)
@@ -241,6 +251,7 @@ impl Shared {
             printed: Mutex::default(),
             stop: Arc::default(),
             pause_changed: Notify::new(),
+            rescan: AtomicBool::new(false),
             quit: Notify::new(),
             end: Mutex::new(End::Stopped),
             setting_up: tokio::sync::Mutex::default(),
@@ -289,6 +300,21 @@ impl Shared {
         if was_paused != paused {
             self.print(if paused { "Paused." } else { "Resumed." });
         }
+        self.pause_changed.notify_one();
+        Ok(())
+    }
+
+    /// Stores what is not synced, and has the next sync start soon.
+    fn exclude(&self, exclusions: Exclusions) -> Result<()> {
+        let exclusions = exclusions.check()?;
+        if config::load_exclusions(&self.home).is_ok_and(|present| present == exclusions) {
+            return Ok(());
+        }
+        config::save_exclusions(&self.home, &exclusions)?;
+        self.print("The exclusions were changed.");
+        self.rescan.store(true, Ordering::SeqCst);
+        // Ends a sync that still uses the old ones.
+        self.stop.store(true, Ordering::SeqCst);
         self.pause_changed.notify_one();
         Ok(())
     }
@@ -574,6 +600,9 @@ async fn keep_in_sync(shared: &Shared, jobs: &mut mpsc::Receiver<Job>, syncer: &
             }
             _ = shared.pause_changed.notified() => {
                 poll_at = Instant::now();
+                if shared.rescan.swap(false, Ordering::SeqCst) {
+                    rescan_at = poll_at;
+                }
                 None
             }
             _ = sleep_until(due), if !is_paused => {

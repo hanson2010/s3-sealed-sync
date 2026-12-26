@@ -1,6 +1,7 @@
 //! Decisions of the sync engine. Nothing here touches a disk, a clock or the network.
 
 pub mod cleanup;
+pub mod exclusions;
 pub mod names;
 pub mod rules;
 
