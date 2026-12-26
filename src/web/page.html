@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>S3 Sealed Sync</title>
+<link rel="stylesheet" href="/page.css">
+<script src="/page.js" defer></script>
+</head>
+<body>
+<header>
+  <h1>S3 Sealed Sync</h1>
+  <p id="folder"></p>
+</header>
+
+<main id="closed" hidden>
+  <p id="closed-text"></p>
+</main>
+
+<main id="content" hidden>
+  <div id="running">
+  <section id="state" aria-live="polite">
+    <span id="dot" aria-hidden="true"></span>
+    <div>
+      <h2 id="state-text"></h2>
+      <p id="state-detail"></p>
+    </div>
+    <div class="buttons">
+      <button id="pause"></button>
+      <button id="sync" class="main">Sync now</button>
+    </div>
+  </section>
+
+  <section id="question" class="notice" hidden>
+    <h2>Your decision is needed</h2>
+    <p id="question-text"></p>
+    <p>Deleted files stay in the trash for 30 days.</p>
+    <button id="confirm">Continue</button>
+  </section>
+
+  <section id="problems" hidden>
+    <h2>Not in sync</h2>
+    <ul id="problem-list"></ul>
+  </section>
+
+  <section id="conflicts" hidden>
+    <h2>Conflict copies</h2>
+    <p>These files were changed on two devices at once. Keep the version you want, and rename or
+      delete the other one in the folder.</p>
+    <ul id="conflict-list"></ul>
+  </section>
+
+  <nav role="tablist" aria-label="Lists">
+    <button role="tab" id="activity-tab" aria-controls="activity" aria-selected="true">Activity</button>
+    <button role="tab" id="trash-tab" aria-controls="trash" aria-selected="false">Trash</button>
+    <button role="tab" id="settings-tab" aria-controls="settings" aria-selected="false">Settings</button>
+  </nav>
+  </div>
+
+  <section id="settings" role="tabpanel" aria-labelledby="settings-tab" hidden>
+    <div id="welcome" hidden>
+      <h2>Set up this device</h2>
+      <p>Your files are encrypted on this device before they are sent to your bucket.</p>
+    </div>
+    <form id="setup" autocomplete="off">
+      <fieldset id="details">
+        <h2>Folder</h2>
+        <label for="setup-folder">Folder to sync</label>
+        <input id="setup-folder" name="folder" required spellcheck="false" aria-describedby="folder-help">
+        <p id="folder-help" class="help">Full path. The folder is created if it does not exist.</p>
+        <label for="setup-device">Name of this device</label>
+        <input id="setup-device" name="device" required aria-describedby="device-help">
+        <p id="device-help" class="help">Shown in the trash and in the names of conflict copies.</p>
+
+        <h2>Bucket</h2>
+        <label for="setup-endpoint">Endpoint</label>
+        <input id="setup-endpoint" name="endpoint" type="url" required spellcheck="false"
+          placeholder="https://&lt;account id&gt;.r2.cloudflarestorage.com">
+        <label for="setup-bucket">Bucket name</label>
+        <input id="setup-bucket" name="bucket" required spellcheck="false">
+        <label for="setup-prefix">Prefix (optional)</label>
+        <input id="setup-prefix" name="prefix" spellcheck="false" aria-describedby="prefix-help">
+        <p id="prefix-help" class="help">Uses only this part of the bucket. Without a prefix, a new
+          bucket must be empty.</p>
+        <label for="setup-id">Access key ID</label>
+        <input id="setup-id" name="access_key_id" type="password" autocomplete="new-password">
+        <label for="setup-secret">Secret access key</label>
+        <input id="setup-secret" name="secret_access_key" type="password" autocomplete="new-password">
+        <p id="keys-help" class="help">Leave both empty to keep the present keys.</p>
+
+        <h2>Keys on this device</h2>
+        <label class="choice"><input type="radio" name="keys" value="store" checked>
+          In the system's password store (recommended)</label>
+        <label class="choice"><input type="radio" name="keys" value="file">
+          In a file that only you can read</label>
+      </fieldset>
+
+      <fieldset id="second" hidden>
+        <h2 id="second-title"></h2>
+        <p id="second-text"></p>
+        <div id="passphrase-fields">
+          <label for="setup-passphrase">Passphrase</label>
+          <input id="setup-passphrase" type="password" autocomplete="new-password">
+          <div id="again-fields">
+            <label for="setup-again">The same passphrase again</label>
+            <input id="setup-again" type="password" autocomplete="new-password">
+          </div>
+        </div>
+      </fieldset>
+
+      <p id="setup-text" role="alert"></p>
+      <div class="buttons">
+        <button id="setup-back" type="button" hidden>Back</button>
+        <button id="setup-next" class="main">Continue</button>
+      </div>
+    </form>
+    <div id="login">
+      <h2>Start</h2>
+      <label class="choice"><input id="at-login" type="checkbox">
+        Run in the background, and start when I log in to this computer</label>
+      <p class="help">Switch this off and on again after moving the program.</p>
+      <p id="login-text" role="alert"></p>
+    </div>
+  </section>
+
+  <section id="activity" role="tabpanel" aria-labelledby="activity-tab">
+    <ol id="event-list"></ol>
+  </section>
+
+  <section id="trash" role="tabpanel" aria-labelledby="trash-tab" hidden>
+    <div class="tools">
+      <input id="filter" type="search" placeholder="Filter by name" aria-label="Filter by name">
+      <button id="restore" disabled>Restore</button>
+    </div>
+    <p id="trash-text" role="status"></p>
+    <table id="trash-table" hidden>
+      <thead>
+        <tr>
+          <th><input id="all" type="checkbox" aria-label="Select all shown files"></th>
+          <th>File</th><th>Size</th><th>Deleted</th><th>Device</th>
+        </tr>
+      </thead>
+      <tbody id="trash-list"></tbody>
+    </table>
+  </section>
+</main>
+</body>
+</html>
