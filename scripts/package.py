@@ -13,6 +13,8 @@ import tomllib
 import zipfile
 from pathlib import Path
 
+import notices
+
 ROOT = Path(__file__).resolve().parent.parent
 NAME = "s3-sealed-sync"
 # Built against the C library of Debian 11 and Kylin V10, so it also runs on anything newer.
@@ -27,7 +29,13 @@ def cargo(*args, **env):
 
 def main():
     version = tomllib.loads((ROOT / "Cargo.toml").read_text("utf-8"))["package"]["version"]
-    texts = [ROOT / "README.md", ROOT / "LICENSE"]
+    target = ROOT / "target"
+    target.mkdir(exist_ok=True)
+    licenses = target / "THIRD-PARTY-LICENSES.txt"
+    licenses.write_text(notices.collect([WINDOWS, *LINUX.values()]), "utf-8", newline="\n")
+    rust = target / "RUST-LIBRARY-LICENSES.html"
+    rust.write_bytes(notices.rust_library().read_bytes())
+    texts = [ROOT / "README.md", ROOT / "LICENSE", licenses, rust]
     dist = ROOT / "dist"
     dist.mkdir(exist_ok=True)
 

@@ -113,4 +113,4 @@ This writes the archives for all platforms to `dist`.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The licenses of the software contained in the programs are in the archives.
